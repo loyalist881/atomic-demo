@@ -1,55 +1,51 @@
 package org.example;
 
 import java.util.Random;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
 
 public class Main {
-    public static AtomicInteger three = new AtomicInteger(0);
-    public static AtomicInteger four = new AtomicInteger(0);
-    public static AtomicInteger five = new AtomicInteger(0);
+    public static BlockingQueue<String> a = new ArrayBlockingQueue<>(100);
+    public static BlockingQueue<String> b = new ArrayBlockingQueue<>(100);
+    public static BlockingQueue<String> c = new ArrayBlockingQueue<>(100);
+
+    public static volatile boolean isGenerationFinished = false;
 
     public static void main(String[] args) throws InterruptedException {
-        Random random = new Random();
-        String[] texts = new String[100_000];
-        for (int i = 0; i < texts.length; i++) {
-            texts[i] = generateText(random, "abc", 3 + random.nextInt(3));
-        }
-        Thread thread1 = new Thread(() -> {
-            for (String text : texts) {
-                if (text.length() == 4 && isPalindrome(text)) {
-                    four.getAndIncrement();
+        Thread textGenerator = new Thread(() -> {
+            Random random = new Random();
+            for (int i = 0; i < 10_000; i++) {
+                String text = generateText("abc", 100_000);
+                try {
+                    a.put(text);
+                    b.put(text);
+                    c.put(text);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
                 }
             }
-        });
-        Thread thread2 = new Thread(() -> {
-            for (String text : texts) {
-                if (text.length() == 3 && isThree(text)) {
-                    three.getAndIncrement();
-                }
-            }
-        });
-        Thread thread3 = new Thread(() -> {
-            for (String text : texts) {
-                if (text.length() == 5 && isSort(text)) {
-                    five.getAndIncrement();
-                }
-            }
+            isGenerationFinished = true;
         });
 
-        thread1.start();
-        thread2.start();
-        thread3.start();
+        Thread threadA = new Thread(() -> findMaxCharCount(a, 'a'));
+        Thread threadB = new Thread(() -> findMaxCharCount(b, 'b'));
+        Thread threadC = new Thread(() -> findMaxCharCount(c, 'c'));
 
-        thread1.join();
-        thread2.join();
-        thread3.join();
+        textGenerator.start();
+        threadA.start();
+        threadB.start();
+        threadC.start();
 
-        System.out.println(three);
-        System.out.println(four);
-        System.out.println(five);
+        textGenerator.join();
+        threadA.join();
+        threadB.join();
+        threadC.join();
     }
 
-    public static String generateText(Random random, String letters, int length) {
+    public static String generateText(String letters, int length) {
+        Random random = new Random();
         StringBuilder text = new StringBuilder();
         for (int i = 0; i < length; i++) {
             text.append(letters.charAt(random.nextInt(letters.length())));
@@ -57,51 +53,46 @@ public class Main {
         return text.toString();
     }
 
-    public static boolean isPalindrome(String text) {
-        if (text == null) {
-            return false;
-        }
-        int left = 0;
-        int right = text.length() - 1;
-        while (left < right) {
-            if (text.charAt(left) != text.charAt(right)) {
-                return false;
+    public static void findMaxCharCount(BlockingQueue<String> queue, char targetChar) {
+        int maxCount = 0;
+        String maxText = "";
+
+        while (!isGenerationFinished || !queue.isEmpty()) {
+            try {
+                String text = queue.poll(100, TimeUnit.MILLISECONDS);
+
+                if (text != null) {
+                    int currentCount = countChar(text, targetChar);
+                    if (currentCount > maxCount) {
+                        maxCount = currentCount;
+                        maxText = text;
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            } catch (Exception e) {
+                e.printStackTrace();
             }
-            left++;
-            right--;
         }
-        return true;
+
+        System.out.println("Максимальное количество символов " + targetChar + ": " + maxCount);
+
+        if (!maxText.isEmpty()) {
+            int subLength = Math.min(100, maxText.length());
+            System.out.println("Текст (первые 100 символов): " + maxText.substring(0, subLength) + "...\n");
+        } else {
+            System.out.println("Текст не найден.\n");
+        }
     }
 
-    public static boolean isThree(String text) {
-        if (text == null) {
-            return false;
-        }
-        int i = 0;
-        while (i < text.length() - 1) {
-            if (text.charAt(i) != text.charAt(i + 1)) {
-                return false;
+    public static int countChar(String text, char targetChar) {
+        int count = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (text.charAt(i) == targetChar) {
+                count++;
             }
-            i++;
         }
-        return true;
-    }
-
-    public static boolean isSort(String text) {
-        if (text == null) {
-            return false;
-        }
-        int i = 0;
-        boolean hasDifference = false;
-        while (i < text.length() - 1) {
-            if (text.charAt(i) > text.charAt(i + 1)) {
-                return false;
-            }
-            if (text.charAt(i) != text.charAt(i + 1)) {
-                hasDifference = true;
-            }
-            i++;
-        }
-        return hasDifference;
+        return count;
     }
 }
